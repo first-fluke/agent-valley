@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { lstat, mkdir, readlink, realpath, rm, writeFile } from "node:fs/promises"
+import { lstat, mkdir, readFile, readlink, realpath, rm, writeFile } from "node:fs/promises"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { promisify } from "node:util"
 import { writeJsonAtomic } from "../util/atomic-json"
@@ -81,7 +81,32 @@ export function assertParallelPath(root: string, path: string): void {
 export async function writeParallelJson(path: string, value: unknown): Promise<void> {
   await writeJsonAtomic(path, value, { pretty: false })
 }
-/** A private index includes tracked changes, deletions, executable bits and nonignored untracked files. */
+/** A gitfile alone is insufficient: copied/stale metadata and embedded repositories stay deliverables. */
+async function isRegisteredLinkedWorktree(path: string): Promise<boolean> {
+  const gitfile = await lstat(join(path, ".git")).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined
+    throw error
+  })
+  if (!gitfile?.isFile()) return false
+  const root = await realpath(path)
+  const gitDirectory = await realpath((await parallelGit(path, ["rev-parse", "--absolute-git-dir"])).trim())
+  const commonDirectory = await realpath(
+    resolve(path, (await parallelGit(path, ["rev-parse", "--git-common-dir"])).trim()),
+  )
+  if (gitDirectory === commonDirectory) return false
+  const backlink = (await readFile(join(gitDirectory, "gitdir"), "utf8")).trim()
+  if ((await realpath(backlink)) !== join(root, ".git")) return false
+  // NUL porcelain preserves spaces, newlines and Git's otherwise quoted path names.
+  const registry = await parallelGit(path, ["worktree", "list", "--porcelain", "-z"])
+  for (const field of registry.split("\0")) {
+    if (!field.startsWith("worktree ")) continue
+    const registered = await realpath(field.slice("worktree ".length)).catch(() => undefined)
+    if (registered === root) return true
+  }
+  return false
+}
+
+/** A private index includes product changes, excluding proven untracked nested linked worktrees. */
 export async function captureParallelBaseline(
   workspace: string,
   options: {
@@ -118,6 +143,24 @@ export async function captureParallelBaseline(
       if (!path || listed.has(path) || excludedParallelPath(path)) continue
       // Only files that exist can be force-added; a delivered deletion is already absent from the tree.
       if (headTracked.has(path) || (await lstat(join(workspace, path)).catch(() => undefined))) listed.add(path)
+    }
+    // Git adds an untracked nested worktree as a gitlink. Exclude only registered linked
+    // worktrees, never parent-tracked paths or an explicit delivery (including its ancestors).
+    const parentTracked = [...new Set([...indexed, ...headTracked])]
+    const included = (options.include ?? []).map((path) =>
+      relative(resolve(workspace), resolve(workspace, path)).split(sep).join("/"),
+    )
+    for (const path of listed) {
+      // ls-files emits a trailing slash only for untracked embedded repositories.
+      if (!path.endsWith("/")) continue
+      const name = path.slice(0, -1)
+      if (!name || excludedParallelPath(name)) continue
+      if (parentTracked.some((tracked) => tracked === name || tracked.startsWith(`${name}/`))) continue
+      if (included.some((item) => !item || item === name || item.startsWith(`${name}/`) || name.startsWith(`${item}/`)))
+        continue
+      const file = join(workspace, name)
+      if ((await lstat(file).catch(() => undefined))?.isDirectory() && (await isRegisteredLinkedWorktree(file)))
+        listed.delete(path)
     }
     // An untracked link that points outside the workspace is a local convenience, not a deliverable: an
     // Actor linked node_modules to the mission's copy to run its tests, a `node_modules/` ignore rule does
