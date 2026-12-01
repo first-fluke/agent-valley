@@ -69,6 +69,21 @@ describe("parallel snapshots with nested Git worktrees", () => {
     expect([...(await images()).keys()]).toEqual(["product.txt"])
   })
 
+  it("recognizes worktrees created with Git's relative-path metadata setting", async () => {
+    await parallelGit(root, [
+      "-c",
+      "worktree.useRelativePaths=true",
+      "worktree",
+      "add",
+      "--quiet",
+      "--detach",
+      join(root, "nested"),
+      "HEAD",
+    ])
+
+    expect([...(await images()).keys()]).toEqual(["product.txt"])
+  })
+
   it("still captures ordinary untracked directories", async () => {
     await mkdir(join(root, "nested"))
     await writeFile(join(root, "nested", "file.txt"), "Deliverable\n")

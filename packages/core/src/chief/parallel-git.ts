@@ -95,7 +95,7 @@ async function isRegisteredLinkedWorktree(path: string): Promise<boolean> {
   )
   if (gitDirectory === commonDirectory) return false
   const backlink = (await readFile(join(gitDirectory, "gitdir"), "utf8")).trim()
-  if ((await realpath(backlink)) !== join(root, ".git")) return false
+  if ((await realpath(resolve(gitDirectory, backlink))) !== join(root, ".git")) return false
   // NUL porcelain preserves spaces, newlines and Git's otherwise quoted path names.
   const registry = await parallelGit(path, ["worktree", "list", "--porcelain", "-z"])
   for (const field of registry.split("\0")) {
