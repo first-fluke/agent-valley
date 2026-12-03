@@ -8,15 +8,18 @@ import { integrateContentTransaction } from "./content-transaction"
 import { type ContinuousBaseline, type Operation, operationIdSchema } from "./continuous-contract"
 import { gitignoreProjectionSchema, projectContinuousGitignore } from "./continuous-gitignore"
 import {
+  alreadySatisfiedSourcePath,
   appliedSourcePaths,
+  keepsSatisfiedSourcePath,
   productPath,
   regularFile,
   sourceFastForward,
+  sourcePathViews,
   sourceRoot,
 } from "./continuous-source-helpers"
 import { validateContinuousBaseline } from "./continuous-workspace"
 import { parallelDeliverySchema } from "./parallel-contract"
-import { captureParallelBaseline, parallelGit, parallelTreeImages, writeParallelJson } from "./parallel-git"
+import { parallelGit, parallelTreeImages, writeParallelJson } from "./parallel-git"
 import {
   MAX_SOURCE_PRODUCT_PATHS,
   type SourceIntegrationPolicy,
@@ -246,8 +249,11 @@ export async function integrateContinuousSource(
         `The verified cycle exceeds ${MAX_SOURCE_PRODUCT_PATHS} source product paths. Preserve its snapshot and split source integration into a smaller verified cycle before retrying.`,
       )
     const existing = saved ? receiptSchema.parse(JSON.parse(saved.toString("utf8"))) : undefined
-    const source = await captureParallelBaseline(root)
-    const images = await parallelTreeImages(root, source.tree)
+    const preparedViews = await sourcePathViews(
+      root,
+      verifiedChanges.map((change) => change.path),
+    )
+    const images = preparedViews.listed
     const projected = await projectContinuousGitignore(
       next.path,
       root,
@@ -260,9 +266,11 @@ export async function integrateContinuousSource(
       change.path === ".gitignore" && projected ? projected.change : change,
     )
     const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+    // Preparation, the live recheck and the final confirmation judge every path with the same two views;
+    // an ignored build artifact on disk otherwise looked absent here and present in the recheck.
     const alreadySatisfied =
       existing?.alreadySatisfied ??
-      sourceChanges.filter((change) => same(images.get(change.path) ?? null, change.after)).map((change) => change.path)
+      sourceChanges.filter((change) => alreadySatisfiedSourcePath(preparedViews, change)).map((change) => change.path)
     if (
       new Set(alreadySatisfied).size !== alreadySatisfied.length ||
       alreadySatisfied.some((path) => !sourceChanges.some((change) => change.path === path))
@@ -327,12 +335,10 @@ export async function integrateContinuousSource(
         await assertIdentity()
         for (const change of verifiedChanges) await inspectPath(root, change.path)
         if (alreadySatisfied.length) {
-          const current = await captureParallelBaseline(root, { include: alreadySatisfied })
-          const currentImages = await parallelTreeImages(root, current.tree)
+          const current = await sourcePathViews(root, alreadySatisfied)
           if (
             sourceChanges.some(
-              (change) =>
-                alreadySatisfied.includes(change.path) && !same(currentImages.get(change.path) ?? null, change.after),
+              (change) => alreadySatisfied.includes(change.path) && !keepsSatisfiedSourcePath(current, change),
             )
           )
             throw new Error(
@@ -350,9 +356,18 @@ export async function integrateContinuousSource(
     })
     // A verified path the source ignores (tracked by the child despite an ignore rule) was applied to disk
     // but is invisible to an ordinary snapshot; without naming it the applied cycle reads as a mismatch.
-    const final = await captureParallelBaseline(root, { include: sourceChanges.map((change) => change.path) })
-    const finalImages = await parallelTreeImages(root, final.tree)
-    if (sourceChanges.some((change) => !same(finalImages.get(change.path) ?? null, change.after)))
+    // Already-satisfied paths keep the comparison they were prepared with.
+    const final = await sourcePathViews(
+      root,
+      sourceChanges.map((change) => change.path),
+    )
+    if (
+      sourceChanges.some((change) =>
+        alreadySatisfied.includes(change.path)
+          ? !keepsSatisfiedSourcePath(final, change)
+          : !same(final.disk.get(change.path) ?? null, change.after),
+      )
+    )
       throw new Error(
         "Source files no longer match the full verified cycle delta. Preserve the source and its receipt before retrying.",
       )
