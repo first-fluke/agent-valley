@@ -1,7 +1,7 @@
 import { lstat, readFile, realpath } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { codeDeliveryPath } from "./code-delivery-contract"
-import { parallelGit } from "./parallel-git"
+import { captureParallelBaseline, parallelGit, parallelTreeImages } from "./parallel-git"
 
 export async function regularFile(path: string): Promise<Buffer | undefined> {
   const entry = await lstat(path).catch((error: NodeJS.ErrnoException) => {
@@ -101,5 +101,48 @@ export async function sourceFastForward(
   // Status names an untracked directory once, with a trailing slash, for everything under it.
   return !uncommitted.some((path) =>
     owned.some((other) => other === path || (path.endsWith("/") && other.startsWith(path))),
+  )
+}
+
+type SourceImage = { mode: string; oid: string } | null
+type SourceImages = Awaited<ReturnType<typeof parallelTreeImages>>
+type SourceChange = { path: string; before: SourceImage; after: SourceImage }
+export type SourcePathViews = {
+  /** The ordinary source snapshot: ignored, untracked files are absent. */
+  listed: SourceImages
+  /** The same snapshot with the named paths force-included, so ignored files on disk are visible. */
+  disk: SourceImages
+}
+
+export async function sourcePathViews(root: string, paths: readonly string[]): Promise<SourcePathViews> {
+  const listed = await parallelTreeImages(root, (await captureParallelBaseline(root)).tree)
+  const disk = await parallelTreeImages(root, (await captureParallelBaseline(root, { include: paths })).tree)
+  return { listed, disk }
+}
+
+const sameImage = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * A verified path the source ignores and does not track is build output there, not product source. When
+ * the file on disk already holds the post image, or holds a stale build artifact that is neither the
+ * proven before image nor the post image while the ordinary snapshot already agrees, the path is
+ * satisfied: it is neither written nor allowed to pause integration. A disk file equal to the before
+ * image is still applied (and confirmed) like any other proven path. Tracked and visible paths look the
+ * same in both views, so they keep the strict comparison.
+ */
+export function alreadySatisfiedSourcePath(views: SourcePathViews, change: SourceChange): boolean {
+  const disk = views.disk.get(change.path) ?? null
+  if (sameImage(disk, change.after)) return true
+  return !sameImage(disk, change.before) && sameImage(views.listed.get(change.path) ?? null, change.after)
+}
+
+/**
+ * An already-satisfied path stays satisfied while either view still shows its post image. Receipts written
+ * before the disk view existed recorded paths from the ordinary snapshot alone and remain resumable.
+ */
+export function keepsSatisfiedSourcePath(views: SourcePathViews, change: SourceChange): boolean {
+  return (
+    sameImage(views.disk.get(change.path) ?? null, change.after) ||
+    sameImage(views.listed.get(change.path) ?? null, change.after)
   )
 }
