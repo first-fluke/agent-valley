@@ -6,6 +6,14 @@ from [Conventional Commits](https://www.conventionalcommits.org/) on
 `main`. Hand-written release context for each tag lives under
 `docs/releases/`.
 
+## [4.22.6](https://github.com/first-fluke/agent-valley/compare/v4.22.5...v4.22.6) (2026-12-03)
+
+
+### Bug Fixes
+
+* **chief:** exclude untracked linked worktrees from snapshots ([#131](https://github.com/first-fluke/agent-valley/issues/131)) ([e9ae5b8](https://github.com/first-fluke/agent-valley/commit/e9ae5b8ced752bd0d6eb2b3157e273436b25acf1))
+* **chief:** judge already-satisfied source paths with one view ([#133](https://github.com/first-fluke/agent-valley/issues/133)) ([9db1622](https://github.com/first-fluke/agent-valley/commit/9db162207af9d02adae41ec4fd9d31db07acc9af))
+
 ## [4.22.5](https://github.com/first-fluke/agent-valley/compare/v4.22.4...v4.22.5) (2026-11-28)
 
 
