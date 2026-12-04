@@ -31,10 +31,17 @@ export function extractCodexErrorMessage(value: unknown, fallback: string): stri
   return [...new Set([...details, message])].join(": ").slice(0, 10_240)
 }
 
-export function codexExitError(proc: ChildProcess, exitCode: number | null, exhaustion?: string): Error {
+export function codexStartupFailureMessage(stderr: string): string | undefined {
+  if (/failed to initialize sqlite state runtime under [^\r\n]*: File exists \(os error 17\)/.test(stderr)) {
+    return "Codex app-server could not initialize its local SQLite state. Check sqlite_home or CODEX_SQLITE_HOME for a path that conflicts with an existing file."
+  }
+  return undefined
+}
+
+export function codexExitError(proc: ChildProcess, exitCode: number | null, failure?: string): Error {
   return new Error(
-    exhaustion ??
-      `Codex app-server exited (${proc.signalCode ?? exitCode ?? "unknown"}). Run av doctor and check Codex authentication.`,
+    failure ??
+      `Codex app-server exited (${proc.signalCode ?? exitCode ?? "unknown"}). Run av doctor to check the local Codex setup.`,
   )
 }
 

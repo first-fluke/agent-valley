@@ -34,14 +34,23 @@ export function exhaustionMessage(text: string): string | undefined {
       : undefined
 }
 
-/** Retains a bounded private tail for native CLIs that fail without a structured error event. */
 export function captureExhaustion(stream: Readable | null | undefined): () => string | undefined {
+  return captureStderrFailure(stream)
+}
+
+/** Retains a bounded private tail and returns only fixed diagnostics from the classifiers. */
+export function captureStderrFailure(
+  stream: Readable | null | undefined,
+  classifyStartupFailure?: (text: string) => string | undefined,
+): () => string | undefined {
   let tail = ""
-  let failure: string | undefined
+  let exhaustion: string | undefined
+  let startupFailure: string | undefined
   const decoder = new TextDecoder()
   stream?.on("data", (chunk: Buffer) => {
     tail = (tail + decoder.decode(chunk, { stream: true })).slice(-4_096)
-    failure ??= exhaustionMessage(tail)
+    exhaustion ??= exhaustionMessage(tail)
+    startupFailure ??= classifyStartupFailure?.(tail)
   })
-  return () => failure
+  return () => exhaustion ?? startupFailure
 }
