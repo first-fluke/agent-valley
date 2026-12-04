@@ -1,7 +1,8 @@
 import { PassThrough } from "node:stream"
 import { describe, expect, test } from "vitest"
 import { classifyAgentExhaustion } from "../domain/agent-exhaustion"
-import { captureExhaustion, nativeErrorMessage } from "./native-failure"
+import { codexStartupFailureMessage } from "./codex-protocol"
+import { captureExhaustion, captureStderrFailure, nativeErrorMessage } from "./native-failure"
 
 describe("native failure details", () => {
   test("preserves nested provider error types without arbitrary event payloads", () => {
@@ -38,6 +39,23 @@ describe("native failure details", () => {
     expect(classifyAgentExhaustion(message)).toBe("usage")
     expect(message).not.toContain("private-value")
     stream.end()
+  })
+
+  test.each([
+    ["context_length_exceeded", "context"],
+    ["insufficient_quota", "usage"],
+  ])("gives %s precedence over a previously detected SQLite startup failure", (providerError, kind) => {
+    const stream = new PassThrough()
+    const failure = captureStderrFailure(stream, codexStartupFailureMessage)
+    stream.write("failed to initialize sqlite state runtime under /private-value: File ex")
+    stream.write("ists (os error 17)\n")
+    stream.write("a".repeat(10_000))
+    expect(failure()).toContain("local SQLite state")
+    expect(failure()).not.toContain("private-value")
+
+    stream.end(`\nprivate-value ${providerError}`)
+    expect(classifyAgentExhaustion(failure() ?? "")).toBe(kind)
+    expect(failure()).not.toContain("private-value")
   })
 
   test("does not turn ordinary throttling or unrelated stderr into exhaustion", () => {

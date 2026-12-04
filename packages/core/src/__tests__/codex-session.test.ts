@@ -13,11 +13,15 @@ import * as sandboxModule from "../sessions/sandbox"
 const MOCK_DIR = resolve(tmpdir(), "av-test-codex-mock")
 const MOCK_SCRIPT = resolve(MOCK_DIR, "codex")
 
+function writeCodexScript(script: string): void {
+  mkdirSync(MOCK_DIR, { recursive: true })
+  writeFileSync(MOCK_SCRIPT, script, "utf-8")
+  chmodSync(MOCK_SCRIPT, 0o755)
+}
+
 function writeMockCodex(
   behavior: "init-only" | "full-turn" | "error-turn" | "file-change" | "rpc-error" | "turn-with-usage",
 ): void {
-  mkdirSync(MOCK_DIR, { recursive: true })
-
   // Script reads JSON-RPC requests from stdin, responds accordingly
   let script: string
 
@@ -145,8 +149,7 @@ done
       break
   }
 
-  writeFileSync(MOCK_SCRIPT, script, "utf-8")
-  chmodSync(MOCK_SCRIPT, 0o755)
+  writeCodexScript(script)
 }
 
 describe("CodexSession", () => {
@@ -184,6 +187,39 @@ describe("CodexSession", () => {
 
     expect(session.isAlive()).toBe(true)
     await session.dispose()
+  })
+
+  test.each([
+    {
+      stderr: "failed to initialize sqlite state runtime under /private-sqlite-home: File exists (os error 17)",
+      message:
+        "Codex app-server could not initialize its local SQLite state. Check sqlite_home or CODEX_SQLITE_HOME for a path that conflicts with an existing file.",
+    },
+    {
+      stderr:
+        "failed to initialize sqlite state runtime under /private-sqlite-home: another error\nFile exists (os error 17)",
+      message: "Codex app-server exited (1). Run av doctor to check the local Codex setup.",
+    },
+  ])("reports only the fixed startup failure message: $message", async ({ stderr, message }) => {
+    writeCodexScript(`#!/bin/bash
+IFS= read -r request
+printf '%s\\n' '${stderr}' 'private-credential' >&2
+exit 1
+`)
+
+    const { CodexSession } = await import("../sessions/codex-session")
+    const session = new CodexSession()
+    const errors: string[] = []
+    session.on("error", (event) => errors.push(event.error.message))
+
+    try {
+      await expect(session.start({ type: "codex", timeout: 10, workspacePath: "/tmp" })).rejects.toThrow(
+        new Error(message),
+      )
+      expect(errors).toEqual([message])
+    } finally {
+      await session.dispose()
+    }
   })
 
   test("execute runs full turn and emits output + complete", async () => {

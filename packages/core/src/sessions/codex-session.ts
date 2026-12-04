@@ -11,6 +11,7 @@ import {
   buildCodexAppServerArgs,
   closeInputAndJoin,
   codexExitError,
+  codexStartupFailureMessage,
   extractCodexErrorMessage,
   extractCodexFileChanges,
   extractTokenUsage,
@@ -21,7 +22,7 @@ import {
   resumeCodexProcess,
 } from "./codex-protocol"
 import { readJsonLines } from "./json-lines"
-import { captureExhaustion } from "./native-failure"
+import { captureStderrFailure } from "./native-failure"
 import { BoundedResultText, nativeResultLimitMessage } from "./native-result"
 
 export class CodexSession extends BaseSession {
@@ -316,14 +317,14 @@ export class CodexSession extends BaseSession {
 
   private readStream(proc = this.process): void {
     if (!proc?.stdout) return
-    const stderrExhaustion = captureExhaustion(proc.stderr)
+    const stderrFailure = captureStderrFailure(proc.stderr, codexStartupFailureMessage)
     const flush = readJsonLines(proc.stdout, (message) => {
       if (typeof message === "object" && message !== null) this.handleMessage(message as JsonRpcResponse)
     })
     proc.once("error", (error) => this.rejectPending(error))
     void waitForStreamCompletion(proc).then(({ exitCode }) => {
       flush()
-      const error = codexExitError(proc, exitCode, stderrExhaustion())
+      const error = codexExitError(proc, exitCode, stderrFailure())
       this.rejectPending(error)
       if (!this.disposing && !this.terminalEventReceived) this.emitError("CRASH", error.message, true)
     })
