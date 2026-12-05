@@ -282,12 +282,13 @@ describe("final-review repair through the coordinator", () => {
     ).toBe(true)
   })
 
-  it("also resets the dependent tasks of a named task", async () => {
+  it("re-reviews the dependent tasks of a named task without spending an Actor attempt on them", async () => {
     const value = fixture()
     const tasks = [task("task-1"), task("task-2"), task("task-3", ["task-2"])]
     const finished = await completeMission(value, tasks)
     value.snapshots.length = 0
     failThenPassFinal(value, ["task-2 is missing evidence files"])
+    const before = value.runAgent.mock.calls.length
     const result = await coordinate(finished, value.ports)
 
     expect(result.status).toBe("completed")
@@ -295,7 +296,12 @@ describe("final-review repair through the coordinator", () => {
     expect(byId.get("task-1")).toMatchObject({ status: "completed", attempts: 1 })
     expect(byId.get("task-1")?.output).toContain("Changed onboarding.ts")
     expect(byId.get("task-2")).toMatchObject({ status: "completed", attempts: 2, output: "Repaired task-2" })
-    expect(byId.get("task-3")).toMatchObject({ status: "completed", attempts: 2, output: "Repaired task-3" })
+    // task-3 owns no finding: its delivered work is re-reviewed against the repaired files, not re-run.
+    expect(byId.get("task-3")).toMatchObject({ status: "completed", attempts: 1, review: { passed: true } })
+    expect(byId.get("task-3")?.output).toContain("Changed onboarding.ts")
+    const calls = value.runAgent.mock.calls.slice(before)
+    expect(calls.filter((call) => call[3] === "work" && call[4]?.taskId === "task-3")).toHaveLength(0)
+    expect(calls.filter((call) => call[3] === "review" && call[4]?.taskId === "task-3")).toHaveLength(1)
     expect(result.history.some((event) => event.stage === "task-preserved" && event.taskId === "task-1")).toBe(true)
   })
 

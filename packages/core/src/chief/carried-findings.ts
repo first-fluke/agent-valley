@@ -93,5 +93,6 @@ export function carryOpenFindings(mission: Mission, taskId: string): string | un
     ].slice(0, FOLLOW_UP_LIMIT),
   }
   delete state.previousReview
+  delete state.missionRepairFindings
   return `Task ${taskId} stands as integrated after ${repairs} repair(s); its ${obligations.length} open finding(s) are now acceptance obligations of ${receiver.id}.`
 }

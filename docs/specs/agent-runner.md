@@ -392,6 +392,16 @@ The runner joins root exit and retries the existing group checks; an
 unconfirmed exit or permission failure retains the original error. This
 root-process check does not prove termination of tools in separate groups.
 
+Every signal to an Actor or verification command (cancel, attempt timeout,
+service stop) first reads the POSIX process table and also signals the
+descendants that left the root's process group, such as a shell tool started
+with `setsid` or a test fixture that daemonizes; a descendant that leads its
+own group is signalled as that group. The descendants found are remembered
+with their start time, so the later `SIGKILL` still reaches them after the
+root exited and the OS re-parented them. On Windows, `taskkill /T` ends the
+tree by parent PID, and an automatic verification command that is stopped now
+uses it too instead of ending the root process alone.
+
 Codex cancellation waits up to five seconds for the matching thread/turn
 terminal notification after `turn/interrupt`; its RPC reply alone is only an
 acknowledgement. Codex shutdown closes the app-server's input and joins its

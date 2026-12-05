@@ -97,6 +97,7 @@ export async function reviewReturnedFindings(
   await requestRepair(
     `What ${ids} returned names blocking defects that are still open: ${review.findings.join("; ")}`,
     scope,
+    review.findings,
   )
   return true
 }

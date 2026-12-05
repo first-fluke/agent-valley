@@ -38,6 +38,7 @@ export const taskStateSchema = z.strictObject({
   review: reviewSchema.optional(),
   previousReview: reviewSchema.optional(),
   carriedTo: id.optional(),
+  missionRepairFindings: z.array(text).min(1).max(50).optional(),
   fingerprint: text.optional(),
   effectState: z.enum(["not-started", "running", "unknown", "completed"]).optional(),
   parallel: taskWorktreeRecordSchema.optional(),

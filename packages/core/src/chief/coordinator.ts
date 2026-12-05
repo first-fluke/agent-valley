@@ -4,9 +4,10 @@ import { createChiefRecovery } from "./coordinator-recovery"
 import { createMissionReporter } from "./coordinator-report"
 import { CheckpointError, createMissionRun, ReadOnlyViolation } from "./coordinator-run"
 import type { CoordinatorContext } from "./coordinator-stages"
-import { ContractViolation, createMissionContract, resetTaskApprovals, selectRepairTaskId } from "./coordinator-state"
+import { ContractViolation, createMissionContract, resetTaskApprovals } from "./coordinator-state"
 import { executionState, MissionPause, pauseForFailure, recordPause } from "./execution"
 import { releaseStaleExhaustion } from "./exhaustion-marks"
+import { assignRepairFindings, planRepairScope, repairScopeMessage } from "./repair-scope"
 import { fallbackReport } from "./reports"
 import { validateMission } from "./schemas"
 import type { ChiefPorts, Mission, Persona } from "./types"
@@ -69,15 +70,14 @@ export async function coordinate(mission: Mission, ports: ChiefPorts): Promise<M
     delete context.reusableVerificationFingerprint
     return baseRequestRecovery(reason, taskId)
   }
-  const requestRepair = async (reason: string, scope?: string | ReadonlySet<string> | null) => {
+  const requestRepair = async (
+    reason: string,
+    scope?: string | ReadonlySet<string> | null,
+    findings?: readonly string[],
+  ) => {
     delete context.reusableVerificationFingerprint
-    const selectedTargetId = typeof scope === "string" ? scope : selectRepairTaskId(mission, reason)
-    const scopedIds = scope && typeof scope !== "string" ? [...scope] : []
-    const targetTaskId =
-      scopedIds.length > 0 ? (scopedIds.find((id) => id === selectedTargetId) ?? scopedIds[0]) : selectedTargetId
-    // A final review that names no task (null scope) repairs the selected target alone; approved siblings stay.
-    const resetTaskIds =
-      typeof scope === "string" || scope === null ? (targetTaskId ? new Set([targetTaskId]) : undefined) : scope
+    const plan = planRepairScope(mission, reason, scope, findings)
+    const { targetTaskId, scopedIds, resetTaskIds, reviewTaskIds } = plan
     if ((mission.repairRound ?? 0) >= mission.maxRepairs) {
       if (mission.supervision) {
         await requestRecovery(reason, targetTaskId)
@@ -102,7 +102,7 @@ export async function coordinate(mission: Mission, ports: ChiefPorts): Promise<M
         at: new Date().toISOString(),
         stage: "repair-scope",
         ...(scopedIds.length === 1 ? { taskId: scopedIds[0] } : {}),
-        message: `Final review repair scope matched ${scopedIds.join(", ")}; other approved tasks keep their delivered work.`,
+        message: repairScopeMessage(plan),
       })
     }
     // Preserve any doc-only command baseline before clearing pre-repair passing verification so a later
@@ -115,8 +115,15 @@ export async function coordinate(mission: Mission, ports: ChiefPorts): Promise<M
       delete mission.verification
       delete mission.goalVerification
     }
-    // Preserve rejection evidence in prompts; a scoped final-review repair resets only the named tasks and dependents.
-    resetTaskApprovals(mission, { keepReviews: true, ...(resetTaskIds ? { resetTaskIds } : {}), targetTaskId })
+    // Preserve rejection evidence in prompts; a scoped repair re-runs the tasks owning a finding and re-reviews
+    // the scoped tasks that own none.
+    resetTaskApprovals(mission, {
+      keepReviews: true,
+      ...(resetTaskIds ? { resetTaskIds } : {}),
+      ...(reviewTaskIds ? { reviewTaskIds } : {}),
+      targetTaskId,
+    })
+    assignRepairFindings(mission, plan)
     await save("repair", reason, targetTaskId)
   }
 

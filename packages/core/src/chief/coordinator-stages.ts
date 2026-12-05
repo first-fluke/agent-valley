@@ -18,7 +18,12 @@ export interface CoordinatorContext {
   run: ReturnType<typeof createMissionRun>
   generateReport: ReturnType<typeof createMissionReporter>
   requestRecovery: ReturnType<typeof createChiefRecovery>
-  requestRepair(reason: string, scope?: string | ReadonlySet<string> | null): Promise<void>
+  /** `findings` lets a scoped repair hand each re-run task the findings it owns. */
+  requestRepair(
+    reason: string,
+    scope?: string | ReadonlySet<string> | null,
+    findings?: readonly string[],
+  ): Promise<void>
   persona(id: string): Persona
   save(stage: string, message: string, taskId?: string): Promise<void>
   assertContract(): void
