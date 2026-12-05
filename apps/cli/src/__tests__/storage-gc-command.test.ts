@@ -30,6 +30,12 @@ describe("av gc", () => {
         { kind: "actor-workspace", path: "/d", outcome: "eligible", reason: "" },
       ]),
     ).toBe("1 released, 2 eligible, 1 kept")
+    expect(
+      summarizeStorageGc([
+        { kind: "build-output", path: "/a", outcome: "eligible", reason: "" },
+        { kind: "workspace", path: "/b", outcome: "in-use", reason: "Still in use: current child of operation" },
+      ]),
+    ).toBe("0 released, 1 eligible, 0 kept, 1 in use")
   })
 
   it("reports a dry run in a repository without AV storage", async () => {

@@ -35,7 +35,8 @@ export function parseStaleDays(value: string | undefined): number {
 
 export function summarizeStorageGc(entries: StorageGcEntry[]): string {
   const count = (outcome: StorageGcEntry["outcome"]) => entries.filter((entry) => entry.outcome === outcome).length
-  return `${count("released")} released, ${count("eligible")} eligible, ${count("kept")} kept`
+  const inUse = count("in-use")
+  return `${count("released")} released, ${count("eligible")} eligible, ${count("kept")} kept${inUse ? `, ${inUse} in use` : ""}`
 }
 
 export async function runStorageGc(

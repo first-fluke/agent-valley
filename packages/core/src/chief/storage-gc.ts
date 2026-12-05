@@ -1,10 +1,11 @@
 import { lstat, readdir, realpath } from "node:fs/promises"
 import { join } from "node:path"
 import { archiveContinuousChild } from "./continuous-archive"
-import { processEvidence, pruneContinuousBaselines } from "./continuous-retention"
+import { pruneContinuousBaselines } from "./continuous-retention"
 import { ContinuousOperationStore } from "./continuous-store"
 import { readContinuousMissionWorkspace, releaseContinuousBuildOutputs } from "./continuous-workspace"
 import { releaseAppliedTaskWorktrees } from "./parallel-workspace"
+import { type OpenPathProbe, StorageUsage } from "./storage-gc-usage"
 import { MissionStore } from "./store"
 import type { Mission } from "./types"
 
@@ -12,11 +13,12 @@ import type { Mission } from "./types"
 export const DEFAULT_STORAGE_STALE_DAYS = 7
 const DAY_MS = 86_400_000
 
-export type StorageGcKind = "actor-workspace" | "build-output" | "child-archive" | "baseline"
+export type StorageGcKind = "workspace" | "actor-workspace" | "build-output" | "child-archive" | "baseline"
 export interface StorageGcEntry {
   kind: StorageGcKind
   path: string
-  outcome: "released" | "eligible" | "kept"
+  /** `in-use`: skipped because a live operation, a resumable mission, or a live process still uses it. */
+  outcome: "released" | "eligible" | "kept" | "in-use"
   reason: string
   missionId?: string
   operationId?: string
@@ -26,11 +28,13 @@ export interface StorageGcOptions {
   apply?: boolean
   staleDays?: number
   now?: () => Date
+  /** Lists paths live processes hold open. Default: lsof (or /proc). */
+  openPaths?: OpenPathProbe
 }
 
 interface SavedMission {
   mission: Mission
-  active: boolean
+  directory: string
 }
 
 const exists = (path: string) =>
@@ -53,7 +57,7 @@ async function savedMissions(root: string, operationIds: string[]): Promise<Map<
       const id = name.slice(0, -5)
       try {
         const mission = await store.observe(id)
-        saved.set(id, { mission, active: await processEvidence(directory, id) })
+        saved.set(id, { mission, directory })
       } catch {
         // An unreadable or newer-format record keeps all of its storage.
       }
@@ -69,7 +73,9 @@ async function savedMissions(root: string, operationIds: string[]): Promise<Map<
  * - ignored build output in AV-owned operation child workspaces under the same rule;
  * - finished operation children idle for `staleDays`, archived into the operation's `archive.git`;
  * - obsolete accepted baselines that the existing baseline pruning proves recoverable.
- * Missions with a lock or active process, and an operation's current/decision/recent children, are never touched.
+ * Missions with a lock or active run marker, children a live operation still references (current, decision,
+ * recovery checkpoint, source integration), resumable missions, and paths a live process holds as cwd or open
+ * file are reported `in-use` and never touched. Apply re-checks this right before each removal.
  */
 export async function collectStorageGarbage(
   repositoryRoot: string,
@@ -91,18 +97,53 @@ export async function collectStorageGarbage(
     root,
     operations.map((operation) => operation.id),
   )
+  // Preview and apply decide through the same view; apply takes a fresh one right before each removal.
+  const usage = await StorageUsage.capture(root, options.openPaths)
+  const fresh = () => StorageUsage.capture(root, options.openPaths)
+  const reported = new Set<string>()
+  const inUse = (entry: Omit<StorageGcEntry, "outcome">) => {
+    if (entry.missionId) reported.add(entry.missionId)
+    entries.push({ ...entry, outcome: "in-use" })
+  }
 
-  for (const [missionId, { mission, active }] of missions) {
+  for (const [missionId, { mission, directory }] of missions) {
     const completed = mission.status === "completed"
-    if (active || (!completed && idleDays(mission) < staleDays)) continue
+    if (!completed && idleDays(mission) < staleDays) continue
     if (!(await exists(mission.workspace.path))) continue
+    const busy = await usage.mission(directory, missionId)
+    if (busy) {
+      inUse({ kind: "workspace", missionId, path: mission.workspace.path, reason: busy })
+      continue
+    }
     const why = completed
       ? "completed mission"
       : `${mission.status} mission idle for ${Math.floor(idleDays(mission))} days`
     const keep = new Set(completed ? [] : mission.tasks.flatMap((task) => (task.parallel ? [task.parallel.path] : [])))
     try {
-      const actors = await releaseAppliedTaskWorktrees(mission, { keep, apply })
-      for (const path of actors.released)
+      const preview = await releaseAppliedTaskWorktrees(mission, { keep, apply: false })
+      let targets: string[] = []
+      for (const path of preview.released) {
+        const held = await usage.holder(path)
+        if (!held) targets.push(path)
+        else {
+          keep.add(path)
+          inUse({ kind: "actor-workspace", missionId, path, reason: held })
+        }
+      }
+      if (apply && targets.length) {
+        const current = await fresh()
+        const busyNow = await current.mission(directory, missionId)
+        for (const path of targets) {
+          const held = busyNow ?? (await current.holder(path))
+          if (!held) continue
+          keep.add(path)
+          inUse({ kind: "actor-workspace", missionId, path, reason: held })
+        }
+        targets = targets.some((path) => !keep.has(path))
+          ? (await releaseAppliedTaskWorktrees(mission, { keep, apply: true })).released
+          : []
+      }
+      for (const path of targets)
         entries.push({
           kind: "actor-workspace",
           missionId,
@@ -120,12 +161,21 @@ export async function collectStorageGarbage(
       })
     }
     try {
-      const removed = await releaseContinuousBuildOutputs(mission.workspace.path, { apply })
+      const path = mission.workspace.path
+      let removed = await releaseContinuousBuildOutputs(path, { apply: false })
+      if (removed !== false && removed.length > 0) {
+        const held =
+          (await usage.holder(path)) ?? (apply ? await (await fresh()).check(directory, missionId, [path]) : undefined)
+        if (held) {
+          inUse({ kind: "build-output", missionId, path, reason: held })
+          removed = []
+        } else if (apply) removed = await releaseContinuousBuildOutputs(path, { apply: true })
+      }
       for (const relative of removed || [])
         entries.push({
           kind: "build-output",
           missionId,
-          path: join(mission.workspace.path, relative),
+          path: join(path, relative),
           outcome,
           reason: `Ignored build output in the AV-owned workspace of a ${why}.`,
         })
@@ -141,41 +191,41 @@ export async function collectStorageGarbage(
   }
 
   for (const operation of operations) {
-    const protectedIds = new Set(
-      [
-        operation.currentMissionId,
-        operation.decisionId,
-        operation.sourceIntegration?.missionId,
-        ...operation.history.slice(-2).map((entry) => entry.missionId),
-      ].filter((id): id is string => Boolean(id)),
-    )
+    // The two most recent accepted children stay whole by retention policy, not because they are in use.
+    const recent = new Set(operation.history.slice(-2).map((entry) => entry.missionId))
     const workspaces = join(root, ".agent-valley", "operations", operation.id, "workspaces")
     for (const missionId of (await readdir(workspaces).catch(() => [] as string[])).sort()) {
       const container = join(workspaces, missionId)
       const record = await readContinuousMissionWorkspace(container)
-      if (!record || !(await exists(record.path)) || protectedIds.has(missionId)) continue
+      if (!record || !(await exists(record.path)) || recent.has(missionId)) continue
       const saved = missions.get(missionId)
-      if (!saved || saved.active || !["completed", "failed"].includes(saved.mission.status)) continue
-      if (idleDays(saved.mission) < staleDays) continue
+      if (!saved) continue
+      const finished = ["completed", "failed"].includes(saved.mission.status)
+      if (finished && idleDays(saved.mission) < staleDays) continue
+      const child = { kind: "child-archive" as const, operationId: operation.id, missionId, path: record.path }
+      const busy = await usage.check(saved.directory, missionId, [record.path])
+      if (busy) {
+        if (!reported.has(missionId)) inUse({ ...child, reason: busy })
+        continue
+      }
+      if (!finished) continue
       try {
-        const result = await archiveContinuousChild(container, { apply, now: options.now })
+        let result = await archiveContinuousChild(container, { apply: false, now: options.now })
+        if (apply) {
+          const busyNow = await (await fresh()).check(saved.directory, missionId, [record.path])
+          if (busyNow) {
+            inUse({ ...child, reason: busyNow })
+            continue
+          }
+          result = await archiveContinuousChild(container, { apply: true, now: options.now })
+        }
         entries.push({
-          kind: "child-archive",
-          operationId: operation.id,
-          missionId,
-          path: record.path,
+          ...child,
           outcome,
           reason: `${saved.mission.status} child idle for ${Math.floor(idleDays(saved.mission))} days; branches, evidence refs and product commit go to ${result.repository}, receipts to ${join(container, "archive")}.`,
         })
       } catch (error) {
-        entries.push({
-          kind: "child-archive",
-          operationId: operation.id,
-          missionId,
-          path: record.path,
-          outcome: "kept",
-          reason: message(error),
-        })
+        entries.push({ ...child, outcome: "kept", reason: message(error) })
       }
     }
     if (!operation.baseline) continue
