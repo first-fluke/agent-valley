@@ -142,13 +142,27 @@ export const defaultVerifyExec: VerifyExecFn = (command, cwd, timeoutMs, signal,
       clearTimeout(timer)
       clearTimeout(forceTimer)
       signal?.removeEventListener("abort", onAbort)
-      log?.end()
-      resolve({
+      const result = {
         exitCode: timedOut || aborted || registrationFailed ? -1 : (code ?? -1),
         output: output.finish(),
         timedOut,
         ...(aborted ? { aborted: true } : {}),
-      })
+      }
+      const stream = log
+      log = undefined
+      if (!stream) {
+        resolve(result)
+        return
+      }
+      // Callers read the complete output file as soon as this resolves, so report only after it is flushed.
+      let reported = false
+      const report = () => {
+        if (reported) return
+        reported = true
+        resolve(result)
+      }
+      stream.once("error", report)
+      stream.end(report)
     }
     const stopProcess = () => {
       clearTimeout(timer)
