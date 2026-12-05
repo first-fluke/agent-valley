@@ -11,9 +11,12 @@ export interface RepairScopePlan {
   targetTaskId: string | undefined
   /** Every task id the scope matched, in scope order. */
   scopedIds: string[]
-  /** Tasks that re-execute: the scoped tasks owning a finding, or every scoped task when ownership is unknown. */
+  /**
+   * Tasks that re-execute: the scoped tasks owning a finding plus scoped tasks not yet approved, or every scoped
+   * task when ownership is unknown.
+   */
   resetTaskIds: ReadonlySet<string> | undefined
-  /** Scoped tasks that own no finding: their delivered work is re-reviewed, not re-executed. */
+  /** Approved scoped tasks that own no finding: their delivered work is re-reviewed, not re-executed. */
   reviewTaskIds: ReadonlySet<string> | undefined
   /** The findings each re-executed task receives in its Actor prompt. */
   findingsFor(taskId: string): string[]
@@ -34,9 +37,24 @@ export function planRepairScope(
   const scopedIds = scope && typeof scope !== "string" ? [...scope] : []
   const owners = scopedIds.length && findings?.length ? repairFindingOwners(mission, findings) : undefined
   const ownerIds = owners ? scopedIds.filter((id) => owners.has(id)) : []
-  const executeIds = ownerIds.length ? ownerIds : scopedIds
+  // Only an approved delivery (completed, passing review, recorded fingerprint) skips the re-run; a scoped task
+  // that has not been approved yet, such as a final-wave QA task that just returned, still runs again.
+  const approved = (id: string) => {
+    const state = mission.tasks.find((entry) => entry.id === id)
+    return (
+      state?.status === "completed" &&
+      state.output !== undefined &&
+      state.review?.passed === true &&
+      state.fingerprint !== undefined
+    )
+  }
+  const reviewIds = ownerIds.length ? scopedIds.filter((id) => !ownerIds.includes(id) && approved(id)) : []
+  const executeIds = ownerIds.length ? scopedIds.filter((id) => !reviewIds.includes(id)) : scopedIds
+  const targetCandidates = ownerIds.length ? ownerIds : executeIds
   const targetTaskId =
-    executeIds.length > 0 ? (executeIds.find((id) => id === selectedTargetId) ?? executeIds[0]) : selectedTargetId
+    targetCandidates.length > 0
+      ? (targetCandidates.find((id) => id === selectedTargetId) ?? targetCandidates[0])
+      : selectedTargetId
   // A review that names no task (null scope) repairs the selected target alone; approved siblings stay.
   const resetTaskIds =
     typeof scope === "string" || scope === null
@@ -46,7 +64,6 @@ export function planRepairScope(
       : executeIds.length
         ? new Set(executeIds)
         : undefined
-  const reviewIds = ownerIds.length ? scopedIds.filter((id) => !ownerIds.includes(id)) : []
   const fallback = bounded(
     findings?.length ? findings : [reason.length > REASON_LIMIT ? `${reason.slice(0, REASON_LIMIT)} [...]` : reason],
   )
@@ -85,6 +102,6 @@ export function repairScopeMessage(plan: RepairScopePlan): string {
   const executed = plan.resetTaskIds ? [...plan.resetTaskIds] : []
   const reviewed = plan.reviewTaskIds ? [...plan.reviewTaskIds] : []
   return reviewed.length
-    ? `Final review repair scope matched ${plan.scopedIds.join(", ")}; ${executed.join(", ")} own the findings and re-run, ${reviewed.join(", ")} own none and are re-reviewed without a new Actor attempt; other approved tasks keep their delivered work.`
+    ? `Final review repair scope matched ${plan.scopedIds.join(", ")}; ${executed.join(", ")} re-run, ${reviewed.join(", ")} own no finding and keep their approved work for re-review without a new Actor attempt; other approved tasks keep their delivered work.`
     : `Final review repair scope matched ${plan.scopedIds.join(", ")}; other approved tasks keep their delivered work.`
 }

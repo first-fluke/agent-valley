@@ -105,6 +105,19 @@ describe("repair scope plan", () => {
     }
   })
 
+  it("re-runs a scoped dependent that was not approved yet, with every finding as context", () => {
+    const mission = laneMission()
+    const qa = mission.tasks.find((state) => state.id === "task-4") as ChiefTaskState
+    qa.status = "reviewing"
+    delete qa.review
+    delete qa.fingerprint
+    const plan = planRepairScope(mission, "returned", new Set(["task-2a", "task-4"]), [B1])
+    expect([...(plan.resetTaskIds ?? [])]).toEqual(["task-2a", "task-4"])
+    expect(plan.reviewTaskIds).toBeUndefined()
+    expect(plan.targetTaskId).toBe("task-2a")
+    expect(plan.findingsFor("task-4")).toEqual([B1])
+  })
+
   it("hands every reset task the whole repair when ownership is unknown", () => {
     const mission = laneMission()
     const scope = new Set(["task-2c", "task-4"])
