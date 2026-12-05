@@ -1,18 +1,12 @@
 import { lstat, mkdir, readFile, realpath, rm } from "node:fs/promises"
-import { dirname, join, resolve, sep } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { z } from "zod"
 import type { Workspace } from "../domain/models"
-import { isActorConfigPath } from "../workspace/actor-config"
 import { ensureDiskBudget } from "../workspace/disk-budget"
+import { ignoredBuildOutputs } from "./build-outputs"
 import { type ContinuousBaseline, continuousBaselineSchema, operationIdSchema } from "./continuous-contract"
 import { fingerprintWorkspace } from "./fingerprint"
-import {
-  captureParallelBaseline,
-  excludedParallelPath,
-  parallelGit,
-  parallelTreeImages,
-  writeParallelJson,
-} from "./parallel-git"
+import { captureParallelBaseline, parallelGit, parallelTreeImages, writeParallelJson } from "./parallel-git"
 
 async function localDirectory(path: string): Promise<void> {
   await mkdir(path, { recursive: true, mode: 0o700 })
@@ -236,26 +230,7 @@ export async function releaseContinuousBuildOutputs(
   const record = await readContinuousMissionWorkspace(dirname(path))
   if (!record || record.path !== path || (await realpath(path).catch(() => undefined)) !== path) return false
   await assertRepository(path, record.branch)
-  // List ignored entries and filter them here: git clean pathspec exclusions do not protect whole ignored
-  // directories, which would remove AV receipts under .agent-valley/.
-  const listed = await parallelGit(path, [
-    "ls-files",
-    "-z",
-    "--others",
-    "--ignored",
-    "--exclude-standard",
-    "--directory",
-    "--no-empty-directory",
-  ])
-  const removable: string[] = []
-  for (const entry of listed.split("\0").filter(Boolean)) {
-    const name = entry.replace(/\/$/, "")
-    if (!name || excludedParallelPath(name) || isActorConfigPath(name)) continue
-    const target = resolve(path, name)
-    if (!target.startsWith(`${path}${sep}`)) continue
-    if (await lstat(join(target, ".git")).catch(() => undefined)) continue
-    removable.push(entry)
-  }
+  const removable = await ignoredBuildOutputs(path)
   if (options.apply !== false)
     for (const entry of removable) await rm(resolve(path, entry), { recursive: true, force: true })
   return removable

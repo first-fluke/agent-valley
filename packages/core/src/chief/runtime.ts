@@ -10,13 +10,13 @@ import {
   type SkillMatrixDeps,
 } from "../oma/skill-matrix-adapter"
 import { runVerificationGate } from "../orchestrator/verification-gate"
-import { releaseContinuousBuildOutputs } from "./continuous-workspace"
 import { MissionPause } from "./execution"
 import { withMissionDeadline } from "./execution-signal"
 import { fingerprintWorkspace, workspaceFileManifest } from "./fingerprint"
 import { waivedCriteria } from "./goal-evidence"
 import { HOST_SUSPENDED_EVIDENCE, isHostSleepArtefact } from "./host-suspension"
 import { createLocalMissionRunner, finishLocalProcess } from "./local-runner"
+import { releaseMissionStorage } from "./mission-storage"
 import { type PreparedOmaActor, prepareOmaActor, requiresOmaActor } from "./oma-actor"
 import { parallelBuildJobsEnvironment } from "./parallel-build-env"
 import {
@@ -52,7 +52,6 @@ import { finishOperatingRun, markOperatingRunUnknown } from "./usage"
 import { executeGoalVerification, verificationReruns } from "./verification"
 import { buildVerificationBaseline, docOnlyRepairReuse, saveVerificationBaselineManifest } from "./verification-reuse"
 import { assertMissionWorkspace } from "./workspace"
-import { operationCacheStore, retainWorkspaceCaches } from "./workspace-cache"
 import { releaseWorkspaceScratch } from "./workspace-scratch"
 
 export { intermediateVerifyCommand, missionIssue } from "./runtime-inputs"
@@ -128,13 +127,7 @@ export class ChiefRuntime {
           return errors.length ? { ...result, errors } : result
         },
       },
-      releaseStorage: async (mission) => {
-        await releaseAppliedTaskWorktrees(mission)
-        // The next operation child starts from this child's build cache instead of compiling from nothing.
-        const store = await operationCacheStore(mission.workspace.path)
-        if (store) await retainWorkspaceCaches(mission.workspace.path, store)
-        await releaseContinuousBuildOutputs(mission.workspace.path)
-      },
+      releaseStorage: releaseMissionStorage,
     }
   }
 
