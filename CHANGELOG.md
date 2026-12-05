@@ -6,6 +6,13 @@ from [Conventional Commits](https://www.conventionalcommits.org/) on
 `main`. Hand-written release context for each tag lives under
 `docs/releases/`.
 
+## [4.22.9](https://github.com/first-fluke/agent-valley/compare/v4.22.8...v4.22.9) (2026-12-05)
+
+
+### Bug Fixes
+
+* **chief:** hand repair findings to owning tasks and end escaped Actor process trees ([#139](https://github.com/first-fluke/agent-valley/issues/139)) ([3f13059](https://github.com/first-fluke/agent-valley/commit/3f13059c53b264af822c0746d6f10e76efe94100))
+
 ## [4.22.8](https://github.com/first-fluke/agent-valley/compare/v4.22.7...v4.22.8) (2026-12-05)
 
 
