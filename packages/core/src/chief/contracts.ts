@@ -78,6 +78,12 @@ export interface ChiefTaskState {
   previousReview?: Review
   /** The later task that took over this task's open review findings once its local repairs were spent. */
   carriedTo?: string
+  /**
+   * Findings of a mission-level review (final review, the Chief's look at returned work, verification) that
+   * reset this task for repair: the ones it owns, or the whole repair reason when ownership is unknown. They
+   * reach the Actor and the task review until a review passes the task again.
+   */
+  missionRepairFindings?: string[]
   fingerprint?: string
   effectState?: "not-started" | "running" | "unknown" | "completed"
   parallel?: TaskWorktreeRecord

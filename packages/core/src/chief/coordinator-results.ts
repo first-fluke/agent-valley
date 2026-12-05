@@ -62,6 +62,8 @@ export function applyTaskReviewResult(
 ): asserts state is ChiefTaskState & { review: Review } {
   state.review = review
   delete state.previousReview
+  // A passing review settles the mission-level findings this task was reset for.
+  if (review.passed) delete state.missionRepairFindings
   recordTaskVerdict(mission, state.id, review.passed, review.summary)
   state.fingerprint = mission.fingerprint
 }

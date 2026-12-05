@@ -91,6 +91,11 @@ export function resetTaskApprovals(
     preserveUnfinished?: boolean
     resetTaskIds?: ReadonlySet<string>
     targetTaskId?: string
+    /**
+     * Scoped tasks that own no finding (dependents of a repaired task): delivered work keeps its output and is
+     * re-reviewed against the repaired files instead of spending an Actor attempt on a no-op re-run.
+     */
+    reviewTaskIds?: ReadonlySet<string>
     /** Only stale approvals are reset: delivered work keeps its output and is re-reviewed, never re-executed. */
     reviewOnly?: boolean
   } = {},
@@ -102,10 +107,11 @@ export function resetTaskApprovals(
   } else delete mission.gateReviews
   const targetTaskId = options.keepReviews ? (options.targetTaskId ?? selectRepairTaskId(mission)) : undefined
   for (const state of mission.tasks) {
-    // A scoped final-review repair keeps approved tasks the findings do not name (same rule as Chief recovery).
+    // A scoped repair keeps approved tasks the findings do not name (same rule as Chief recovery).
     if (
       options.resetTaskIds &&
       !options.resetTaskIds.has(state.id) &&
+      !options.reviewTaskIds?.has(state.id) &&
       state.status === "completed" &&
       state.output !== undefined &&
       state.review?.passed &&
@@ -115,12 +121,12 @@ export function resetTaskApprovals(
         at: new Date().toISOString(),
         stage: "task-preserved",
         taskId: state.id,
-        message: `Kept ${state.id} completed with its passing review and deliverable fingerprint; the final-review repair does not reset it.`,
+        message: `Kept ${state.id} completed with its passing review and deliverable fingerprint; the repair scope does not reset it.`,
       })
       continue
     }
-    // Every explicitly scoped task (named by the findings or downstream of one) re-executes; other delivered
-    // work keeps its output and is only re-reviewed against the repaired files (same rule as Chief recovery).
+    // Every task in resetTaskIds re-executes; other delivered work, including scoped dependents that own no
+    // finding, keeps its output and is only re-reviewed against the repaired files (same rule as Chief recovery).
     if (
       options.keepReviews &&
       targetTaskId &&
@@ -207,20 +213,30 @@ function extractReferencedPaths(text: string): Set<string> {
 }
 
 /**
- * Derive a final-review repair scope from the task ids or delivered file paths
- * its findings name, plus their transitive dependents.
+ * The findings each plan task owns. A finding that names task ids belongs to those tasks only; a finding
+ * that names none belongs to the tasks whose delivered changeSet contains a file path it cites. A finding
+ * attributed neither way belongs to no task.
  */
-export function finalReviewRepairScope(mission: Mission, review: Review): ReadonlySet<string> | null {
+export function repairFindingOwners(mission: Mission, findings: readonly string[]): Map<string, string[]> {
   const tasks = mission.plan?.tasks ?? []
-  const findings = review.findings.join("\n")
-  const scope = new Set<string>()
-  for (const task of tasks) {
-    const escaped = task.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    if (new RegExp(`(?<![a-zA-Z0-9_-])${escaped}(?![a-zA-Z0-9_-])`).test(findings)) scope.add(task.id)
+  const planTaskIds = new Set(tasks.map((task) => task.id))
+  const owners = new Map<string, string[]>()
+  const own = (taskId: string, finding: string) => {
+    const owned = owners.get(taskId)
+    if (!owned) owners.set(taskId, [finding])
+    else if (!owned.includes(finding)) owned.push(finding)
   }
-  const referencedPaths = extractReferencedPaths(findings)
-  if (referencedPaths.size > 0) {
-    const planTaskIds = new Set(tasks.map((task) => task.id))
+  for (const finding of findings) {
+    const named = tasks.filter((task) => {
+      const escaped = task.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      return new RegExp(`(?<![a-zA-Z0-9_-])${escaped}(?![a-zA-Z0-9_-])`).test(finding)
+    })
+    if (named.length) {
+      for (const task of named) own(task.id, finding)
+      continue
+    }
+    const referencedPaths = extractReferencedPaths(finding)
+    if (!referencedPaths.size) continue
     for (const state of mission.tasks ?? []) {
       if (!planTaskIds.has(state.id)) continue
       const deliveredFiles = state.changeSet?.files ?? []
@@ -229,18 +245,32 @@ export function finalReviewRepairScope(mission: Mission, review: Review): Readon
           const normalized = normalizeRepoPath(file.path)
           return normalized.length > 0 && referencedPaths.has(normalized)
         })
-      ) {
-        scope.add(state.id)
-      }
+      )
+        own(state.id, finding)
     }
   }
-  if (!scope.size) return null
+  return owners
+}
+
+function withTransitiveDependents(mission: Mission, ids: Iterable<string>): Set<string> {
+  const tasks = mission.plan?.tasks ?? []
+  const scope = new Set(ids)
   for (;;) {
     const size = scope.size
     for (const task of tasks)
       if (!scope.has(task.id) && task.dependencies.some((id) => scope.has(id))) scope.add(task.id)
     if (scope.size === size) return scope
   }
+}
+
+/**
+ * Derive a final-review repair scope from the tasks that own its findings (see repairFindingOwners), plus
+ * their transitive dependents.
+ */
+export function finalReviewRepairScope(mission: Mission, review: Review): ReadonlySet<string> | null {
+  const owners = repairFindingOwners(mission, review.findings)
+  if (!owners.size) return null
+  return withTransitiveDependents(mission, owners.keys())
 }
 
 /**
@@ -314,19 +344,7 @@ export function selectVerificationRepairScope(mission: Mission, _reason?: string
 
   if (!matchedTaskIds.size) return null
 
-  // Include transitive dependents
-  const scope = new Set<string>(matchedTaskIds)
-  const allTasks = mission.plan.tasks
-  for (;;) {
-    const size = scope.size
-    for (const task of allTasks) {
-      if (!scope.has(task.id) && task.dependencies.some((id) => scope.has(id))) {
-        scope.add(task.id)
-      }
-    }
-    if (scope.size === size) break
-  }
-  return scope
+  return withTransitiveDependents(mission, matchedTaskIds)
 }
 
 export function selectVerificationRepairTaskId(mission: Mission, reason?: string): string | undefined {

@@ -194,7 +194,7 @@ export async function approveMission(context: CoordinatorContext): Promise<Stage
   }
   if (!mission.finalReview.passed) {
     const reason = mission.finalReview.findings.join("; ")
-    await requestRepair(reason, finalReviewRepairScope(mission, mission.finalReview))
+    await requestRepair(reason, finalReviewRepairScope(mission, mission.finalReview), mission.finalReview.findings)
     return { kind: "next", stage: "tasks" }
   }
   if ((await ports.fingerprint(mission)) !== mission.verification?.fingerprint) {

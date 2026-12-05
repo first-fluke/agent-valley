@@ -217,6 +217,12 @@ export function waveReviewRule(mission: Mission, task: ChiefTask): string | unde
   return `Wave ownership: this task was delivered in one wave with ${peers.join(", ")}, and integrationCheck ran once on their combined tree. This limits the rule above. Hold this task responsible only for failures caused by or located in the files of its own changeSet and assignment. A failure located in another wave task's files is that task's finding: name that task in the summary and do not ask this task's Actor to edit those files. A failure that needs a change to a file outside every wave task's assignment, such as shared wiring, registration or manifests, ${shared}.${superseded}`
 }
 
+export const MISSION_REPAIR_RULE =
+  "missionRepairFindings are the findings of a mission-level review (the final review, the Chief Director's look at returned work, or verification) that sent this task back for repair. They are this attempt's assignment even when this task's own earlier review passed: resolve each one in this task's files, or show with evidence that it does not apply. Returning without addressing them does not complete the repair."
+
+export const MISSION_REPAIR_REVIEW_RULE =
+  "missionRepairFindings lists the mission-level findings this task was reset to repair. Reject while one of them is still open in this task's files and quote it; in a repair review label it UNRESOLVED."
+
 const OPERATOR_NOTES_RULE =
   "mission.operatorNotes are operator instructions recorded after earlier attempts. When a note reports an environment or prerequisite change, re-run the affected check in the current environment instead of relying on evidence that predates the note; a note never changes the goal, acceptance criteria or verification command."
 
@@ -241,6 +247,7 @@ export function workPrompt(mission: Mission, task: ChiefTask, state: ChiefTaskSt
     OPERATOR_NOTES_RULE,
     BUILD_AUTHORIZATION_RULE,
     OWN_REPAIR_RULE,
+    ...(state.missionRepairFindings?.length ? [MISSION_REPAIR_RULE] : []),
     ...[waveRepairRule(mission, task)].filter((rule): rule is string => rule !== undefined),
     HANDOFF_PATH_RULE,
     VERIFICATION_TIMEOUT_RULE,
@@ -258,6 +265,7 @@ export function workPrompt(mission: Mission, task: ChiefTask, state: ChiefTaskSt
         : {}),
       dependencies,
       repairFindings: state.review?.findings ?? [],
+      ...(state.missionRepairFindings?.length ? { missionRepairFindings: state.missionRepairFindings } : {}),
       gateReviewFindings: mission.gateReviews
         ?.filter((entry) => entry.taskId === task.id && !entry.review.passed)
         .map(({ gateId, review }) => ({ gateId, findings: review.findings })),
@@ -318,6 +326,7 @@ export function reviewPrompt(mission: Mission, task?: ChiefTask, state?: ChiefTa
       ? [INTEGRATION_CHECK_RULE, waveReviewRule(mission, task)].filter((rule): rule is string => rule !== undefined)
       : []),
     ...(task ? [HANDOFF_PATH_RULE, EXHAUSTIVE_REVIEW_RULE, ...(priorTaskReview ? [REPAIR_REVIEW_RULE] : [])] : []),
+    ...(task && state?.missionRepairFindings?.length ? [MISSION_REPAIR_REVIEW_RULE] : []),
     ...(mission.technicalLeadId
       ? [
           "The Technical Director's technical preferences are advisory. Do not reject an authorized Chief Director strategy merely for choosing higher cost or a different stack; assess actual goal, acceptance, correctness and evidence.",
@@ -362,6 +371,7 @@ export function reviewPrompt(mission: Mission, task?: ChiefTask, state?: ChiefTa
         : {}),
       ...(state?.changeSet ? { changeSet: state.changeSet } : {}),
       ...(state?.integrationCheck ? { integrationCheck: state.integrationCheck } : {}),
+      ...(task && state?.missionRepairFindings?.length ? { missionRepairFindings: state.missionRepairFindings } : {}),
       previousReview,
       verification: mission.verification,
       ...(task ? {} : { goalVerification: mission.goalVerification }),

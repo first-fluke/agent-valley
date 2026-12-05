@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process"
 import { realpath } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
+import { signalProcessTree } from "../sessions/process-tree"
 import { cargoCompilerCacheEnvironment, cargoVerificationEnvironment } from "./cargo-toolchain"
 import { cargoVerificationInputs } from "./cargo-verification"
 import { safeVerificationCommand, verificationCommandTestPaths } from "./verification-contract"
@@ -136,13 +137,14 @@ export const executeVerificationCommand: VerificationCommandExecutor = async (pr
     let failure: Error | undefined
     const stop = (error: Error): void => {
       failure ??= error
-      if (detached && child.pid) {
-        try {
-          process.kill(-child.pid, "SIGKILL")
-          return
-        } catch {
-          // A process can exit before its timeout or abort is observed.
-        }
+      try {
+        // The whole tree: the process group, descendants that started their own group (a test fixture server,
+        // a daemonized helper) and, on Windows, every child taskkill /T reaches. Killing the root alone left
+        // a timed-out test's fixture binary running for the next attempt.
+        signalProcessTree(child, "SIGKILL")
+        return
+      } catch {
+        // A process can exit before its timeout or abort is observed.
       }
       child.kill("SIGKILL")
     }
