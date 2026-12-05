@@ -6,6 +6,13 @@ from [Conventional Commits](https://www.conventionalcommits.org/) on
 `main`. Hand-written release context for each tag lives under
 `docs/releases/`.
 
+## [4.22.10](https://github.com/first-fluke/agent-valley/compare/v4.22.9...v4.22.10) (2026-12-05)
+
+
+### Bug Fixes
+
+* **chief:** exclude reusable build caches from integration-check growth report ([#141](https://github.com/first-fluke/agent-valley/issues/141)) ([f505366](https://github.com/first-fluke/agent-valley/commit/f505366276edccf4846436fca04d82e4fc3423ad))
+
 ## [4.22.9](https://github.com/first-fluke/agent-valley/compare/v4.22.8...v4.22.9) (2026-12-05)
 
 
