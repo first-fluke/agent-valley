@@ -6,6 +6,14 @@ from [Conventional Commits](https://www.conventionalcommits.org/) on
 `main`. Hand-written release context for each tag lives under
 `docs/releases/`.
 
+## [4.22.7](https://github.com/first-fluke/agent-valley/compare/v4.22.6...v4.22.7) (2026-12-05)
+
+
+### Bug Fixes
+
+* **codex:** diagnose SQLite startup path conflicts ([#134](https://github.com/first-fluke/agent-valley/issues/134)) ([f73a058](https://github.com/first-fluke/agent-valley/commit/f73a05898e1c1df1625efcdd4ef94f8ef8f9945d))
+* **gc:** keep workspaces still in use out of storage GC ([d141133](https://github.com/first-fluke/agent-valley/commit/d141133931cac460ca51059ba1ca50c749769459))
+
 ## [4.22.6](https://github.com/first-fluke/agent-valley/compare/v4.22.5...v4.22.6) (2026-12-03)
 
 
