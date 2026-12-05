@@ -25,13 +25,14 @@ import type { Mission } from "@agent-valley/core/chief/types"
 import { ensureRuntimeGitignore } from "@agent-valley/core/workspace/runtime-ignore"
 import { type OrderOptions, resolveOrderConfig } from "./chief-config"
 import { decideContinuousGoal } from "./chief-continuous-decision"
-import { isLegacyProviderExhaustionChild, rearmContinuousDecision } from "./chief-continuous-recovery"
+import { operationRetryChild, rearmContinuousDecision } from "./chief-continuous-recovery"
 import { createOperationProgressReporter, saveOperationReport } from "./chief-continuous-report"
 import { deliveryResumeKeys, enableOperationDelivery, hasDeliveryResumeOptions } from "./chief-delivery-resume"
 
 export { renderOperationReport } from "./chief-continuous-report"
 
 import { reobserveLocalExecutions } from "./chief-local-recovery"
+import { recordOperationNote } from "./chief-operation-note"
 import { applyResumeOptions } from "./chief-resume"
 import {
   initialSourceIntegration,
@@ -278,6 +279,7 @@ export async function runOperation(
           "An operation retains its Chief Director and child settings. Reconcile or resume its active child with av order; omit Actor/settings flags on operation resume.",
         )
       operation = await storage.load(id)
+      if (options.note !== undefined) await recordOperationNote(root, operation, options.note)
       if (options.charterAppend !== undefined)
         operation.charterAmendments = nextCharterAmendments(
           operation,
@@ -298,16 +300,13 @@ export async function runOperation(
       const finishedChild = child?.status === "completed"
       // The operator's stop tells them to resume with --retry, and the operation is the ID they hold: on
       // 2026-11-23 it refused that flag here and, without it, refused the interrupted child.
-      const retriableChild =
-        child?.status === "paused" &&
-        (child.execution?.failureKind === "interrupted" || child.execution?.failureKind === "handoff-unavailable")
-      const legacyProviderExhaustionChild = options.retry && isLegacyProviderExhaustionChild(child)
-      if (retriableChild || (options.retry && legacyProviderExhaustionChild)) {
-        interruptedChild = child.id
-        if (child.execution?.failureKind === "handoff-unavailable" || legacyProviderExhaustionChild) {
-          delete operation.exhaustedProviders
-          delete operation.recovery
-        }
+      const retryChild = operationRetryChild(child)
+      if (retryChild) {
+        interruptedChild = retryChild.id
+        // The explicit retry clears vendor exhaustion like a mission-level --retry, so later children are not
+        // seeded with an exhaustion the operator resolved (on 2026-12-05, by switching accounts).
+        delete operation.exhaustedProviders
+        if (retryChild.providerRecovery) delete operation.recovery
       }
       if (!finishedChild && !interruptedChild && (options.retry || budgetChange)) {
         if (operation.currentMissionId)
@@ -343,9 +342,7 @@ export async function runOperation(
               nextRunAt: priorExecution.nextRunAt,
             })
             rearmContinuousDecision(decision)
-            if (priorExecution.failureKind === "handoff-unavailable") {
-              delete operation.exhaustedProviders
-            }
+            delete operation.exhaustedProviders
           }
           await decisions.save(decision)
           if (!options.retry) operation.recovery = undefined

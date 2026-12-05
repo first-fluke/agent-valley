@@ -69,6 +69,16 @@ describe("operator recovery of a saved operation decision", () => {
     expect(() => assertContinuousDecisionRecovery(decision)).not.toThrow()
   })
 
+  it("reopens a service-shutdown decision on explicit retry and clears its vendor exhaustion", () => {
+    const decision = pausedDecision("service-shutdown", "The OS-owned service is shutting down.")
+    decision.handoff = { exhaustedAgents: ["claude"], routes: {}, continuations: {} }
+    rearmContinuousDecision(decision)
+    expect(decision.status).toBe("planning")
+    expect(decision.handoff).toBeUndefined()
+    expect(decision.execution).toMatchObject({ runsStarted: 3, retries: 0 })
+    expect(decision.execution?.failureKind).toBeUndefined()
+  })
+
   it("still refuses explicit retry for integrity and budget pauses", () => {
     for (const kind of ["integrity", "budget"] as const) {
       const decision = pausedDecision(kind, "Decision stage changed its saved charter.")

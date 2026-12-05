@@ -3,6 +3,7 @@ import { ActorCooldown } from "./actor-availability"
 import { actorRouteHealth } from "./actor-health"
 import { createMissionCheckpoint } from "./coordinator-checkpoint"
 import { assertNoUncertainExecution, classifyFailure, MissionPause, reserveExecutionRun } from "./execution"
+import { releaseStaleExhaustion } from "./exhaustion-marks"
 import {
   FreeModelRouteUnavailable,
   handoffActor,
@@ -149,6 +150,11 @@ export function createMissionRun(
   ): Promise<string> => {
     checkAbort()
     ports.signal?.throwIfAborted()
+    // An exhaustion entry from another account, or past its reset, must not keep redirecting this run.
+    if (releaseStaleExhaustion(mission, ports).length)
+      await persist(
+        "Exhaustion release checkpoint could not be saved. Restore writable mission storage before resuming.",
+      )
     let selected = handoffActor(mission, actor)
     let reason = selected === actor ? undefined : "Continue the saved authenticated handoff route."
     let currentPrompt = reason ? handoffPrompt(mission, prompt, stage, taskId) : prompt

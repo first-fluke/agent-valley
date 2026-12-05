@@ -4,6 +4,7 @@ import { ActorCooldown } from "./actor-availability"
 import { actorRouteHealth } from "./actor-health"
 import { assertNoUncertainExecution, isUnavailableAgentModel, MissionPause } from "./execution"
 import { withMissionDeadline } from "./execution-signal"
+import { markExhausted } from "./exhaustion-marks"
 import { handoffRouteSchema as routeSchema, unavailableProviders } from "./handoff-contract"
 import { latestWorkRun } from "./routing"
 import type { ChiefPorts, ChiefStage, Mission, Persona } from "./types"
@@ -239,7 +240,10 @@ export async function prepareHandoff(
       state.unavailableAgents ??= []
       blocked = state.unavailableAgents
     }
-    if (!blocked.includes(vendor.data)) blocked.push(vendor.data)
+    if (!blocked.includes(vendor.data)) {
+      blocked.push(vendor.data)
+      if (kind === "usage") markExhausted(state, vendor.data, failure, ports.accountIdentity)
+    }
   }
   // Prefer eligible routing candidates ahead of general readyActors, honoring skill reservations.
   const policy = mission.operatingPolicy

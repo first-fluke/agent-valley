@@ -29,13 +29,33 @@ export function isLegacyProviderExhaustionChild(mission: Mission | undefined): m
 }
 
 /**
+ * The paused child an explicit operation --retry reopens through `av order --resume <child> --retry`, which also
+ * clears the child's saved vendor exhaustion. A service-shutdown pause qualifies like an operator interrupt: the
+ * operator may have switched accounts while the service was down. `providerRecovery` also resets the operation's
+ * child recovery checkpoint.
+ */
+export function operationRetryChild(child: Mission | undefined): { id: string; providerRecovery: boolean } | undefined {
+  const kind = child?.execution?.failureKind
+  if (
+    child?.status === "paused" &&
+    (kind === "interrupted" || kind === "service-shutdown" || kind === "handoff-unavailable")
+  )
+    return { id: child.id, providerRecovery: kind === "handoff-unavailable" }
+  if (isLegacyProviderExhaustionChild(child)) return { id: child.id, providerRecovery: true }
+  return undefined
+}
+
+/**
  * An explicit operator retry reopens a decision the operator interrupted, or permits one corrected response without
  * replenishing automatic retries. Spent calls, retries and the original deadline stay recorded in both cases.
  */
 export function rearmContinuousDecision(mission: Mission): void {
   const state = executionState(mission)
   const reason = mission.error ?? state.pauseReason ?? ""
-  if (mission.status === "paused" && state.failureKind === "interrupted") {
+  if (
+    mission.status === "paused" &&
+    (state.failureKind === "interrupted" || state.failureKind === "service-shutdown")
+  ) {
     assertNoUncertainExecution(mission)
     assertExecutionBudget(mission)
     mission.history.push({
@@ -44,6 +64,9 @@ export function rearmContinuousDecision(mission: Mission): void {
       message: `Operator resumed the interrupted decision; ${state.runsStarted} spent calls and ${state.retries} automatic retries remain recorded.`,
     })
     mission.status = "planning"
+    // As with av order --resume <mission> --retry, the operator's retry clears saved vendor exhaustion: the
+    // operator may have switched accounts while the decision was stopped.
+    delete mission.handoff
     delete mission.error
     delete state.pauseReason
     delete state.failureKind

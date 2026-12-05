@@ -139,7 +139,15 @@ export const operationSchema = z
     actorHealth: z.array(providerHealthEvidenceSchema).max(100).optional(),
     /** Providers whose usage allowance a child found exhausted; seeded into later children for a bounded time. */
     exhaustedProviders: z
-      .array(z.strictObject({ agentType: z.string().min(1).max(64), at: timestampSchema }))
+      .array(
+        z.strictObject({
+          agentType: z.string().min(1).max(64),
+          at: timestampSchema,
+          /** Opaque identity of the account that ran out; a child on another account tries the provider again. */
+          account: z.string().min(1).max(128).optional(),
+          resetAt: timestampSchema.optional(),
+        }),
+      )
       .max(100)
       .optional(),
     phase: z.enum(["deciding", "running", "accepting", "waiting", "paused", "completed"]),

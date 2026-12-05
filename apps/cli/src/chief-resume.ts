@@ -37,6 +37,17 @@ export function validateResumeOptions(goal: string | undefined, options: OrderOp
     )
 }
 
+/** Appends a validated `--note` for the mission's Actors and Chief and returns the recorded text. */
+export function appendOperatorNote(mission: Mission, value: string | undefined): string | undefined {
+  if (value === undefined) return undefined
+  const note = value.trim()
+  if (!note) throw new Error("--note needs text describing what changed since the last attempt.")
+  if (note.length > 4_000)
+    throw new Error("--note must stay within 4000 characters; point to a file for longer context.")
+  mission.operatorNotes = [...(mission.operatorNotes ?? []), { at: new Date().toISOString(), text: note }]
+  return note
+}
+
 export function applyResumeOptions(mission: Mission, goal: string | undefined, options: OrderOptions): void {
   validateResumeOptions(goal, options)
   const integer = (value: string, minimum: number, maximum: number, name: string) => {
@@ -46,15 +57,8 @@ export function applyResumeOptions(mission: Mission, goal: string | undefined, o
     return parsed
   }
   let changed = options.retry === true
-  const note = options.note?.trim()
-  if (options.note !== undefined && !note)
-    throw new Error("--note needs text describing what changed since the last attempt.")
-  if (note) {
-    if (note.length > 4_000)
-      throw new Error("--note must stay within 4000 characters; point to a file for longer context.")
-    mission.operatorNotes = [...(mission.operatorNotes ?? []), { at: new Date().toISOString(), text: note }]
-    changed = true
-  }
+  const note = appendOperatorNote(mission, options.note)
+  if (note) changed = true
   if (options.waiveCriterion !== undefined || options.waiveReason !== undefined) {
     const criteria = finalCriteria(mission)
     const index = Number(options.waiveCriterion)
