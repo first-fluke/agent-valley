@@ -144,6 +144,11 @@ export interface ChiefPorts {
   deferredDispatchAdmission?: boolean
   /** Probe supported local CLI installation and authentication; never starts a model run. */
   discoverReadyAgents?(): Promise<string[]>
+  /**
+   * Opaque identity of the account a vendor CLI would sign in with now; changes when the operator switches it.
+   * Defaults to the local Actor environment's identity (actor-account.ts).
+   */
+  accountIdentity?(agentType: string): string | undefined
   /** Read native catalog metadata; never probes availability by starting a model run. */
   discoverFreeModels?(
     agentType: string,

@@ -1,3 +1,4 @@
+import { classifyAgentExhaustion } from "../domain/agent-exhaustion"
 import { cancelledWorkRunProofs } from "./cancelled-work-run"
 import type { OperatingRun, ProviderHealth } from "./operations"
 import type { Mission } from "./types"
@@ -40,15 +41,24 @@ function frameworkFailure(reason: string | undefined): boolean {
   )
 }
 
+/**
+ * Usage exhaustion is account state, not a route failure: the handoff exhaustion entry tracks it together with the
+ * account that ran out and its reset time. Counting it here kept a route cooling after the operator switched to an
+ * account with headroom, so handoff skipped the preferred route.
+ */
+function notRouteFailure(reason: string | undefined): boolean {
+  return frameworkFailure(reason) || (!!reason && classifyAgentExhaustion(reason) === "usage")
+}
+
 function nativeOutcome(run: OperatingRun): "passed" | "failed" | undefined {
   if (run.nativeOutcome === "cancelled") return undefined
   if (run.nativeOutcome === "passed") return "passed"
   // A framework-attested failure (attempt deadline, inactivity stall, local validation, operator interruption) does not
   // establish a provider transport failure even when the native attempt settled as failed.
-  if (run.nativeOutcome === "failed") return frameworkFailure(run.evidence) ? undefined : "failed"
+  if (run.nativeOutcome === "failed") return notRouteFailure(run.evidence) ? undefined : "failed"
   // Acceptance rejection changes the work verdict after a successful native execution.
   if (run.outcome !== "failed") return "passed"
-  if (run.executionState === "settled" && !frameworkFailure(run.evidence)) return "failed"
+  if (run.executionState === "settled" && !notRouteFailure(run.evidence)) return "failed"
   return undefined
 }
 

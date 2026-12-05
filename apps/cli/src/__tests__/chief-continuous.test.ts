@@ -415,4 +415,70 @@ describe("continuous operation CLI", () => {
     expect(resumed.recovery).toBeUndefined()
     expect(retryMission).toHaveBeenCalledWith(paused.currentMissionId, expect.anything())
   })
+
+  it("retries a service-shutdown child on operation --retry, clears vendor exhaustion and records --note", async () => {
+    // Regression (2026-12-05): after a launchd SIGTERM the operator switched Claude accounts and resumed the
+    // operation with --retry and --note; the child kept its vendor exhaustion and the note was dropped.
+    const decisions = vi.fn().mockResolvedValue({
+      action: "execute",
+      goal: "Repair login",
+      reason: "Measured failure",
+      evidence: ["failure evidence"],
+    })
+    let childLaunch = 0
+    const child = vi.fn(async (operation, id: string, goal: string, baseline: string) => {
+      childLaunch += 1
+      const workspace = await createContinuousMissionWorkspace(root, operation.id, baseline, id, goal)
+      const mission = completedMission(id, goal, workspace)
+      if (childLaunch === 1) {
+        mission.status = "paused"
+        mission.error = "Usage allowance exhausted"
+        mission.execution = {
+          startedAt: new Date().toISOString(),
+          runsStarted: 2,
+          retries: 0,
+          failureKind: "handoff-unavailable",
+          pauseReason: "Usage allowance exhausted",
+        }
+        mission.handoff = { exhaustedAgents: ["claude"], routes: {}, continuations: {} }
+      }
+      await new MissionStore(join(root, ".agent-valley", "missions")).save(mission)
+      return mission
+    })
+    const paused = await runOperation("Improve continuously", { workspace: root, cycles: "1" }, root, {
+      decide: decisions,
+      runMission: child,
+    })
+    expect(paused.exhaustedProviders).toBeDefined()
+    const missions = new MissionStore(join(root, ".agent-valley", "missions"))
+    const stopped = await missions.load(paused.currentMissionId as string)
+    stopped.error = "The OS-owned service is shutting down."
+    if (stopped.execution) {
+      stopped.execution.failureKind = "service-shutdown"
+      stopped.execution.pauseReason = stopped.error
+    }
+    await missions.save(stopped)
+
+    let notes: string[] = []
+    const retryMission = vi.fn(async (missionId: string) => {
+      const mission = await missions.load(missionId)
+      notes = (mission.operatorNotes ?? []).map((note) => note.text)
+      delete mission.handoff
+      mission.status = "completed"
+      mission.verification = { ok: true, fingerprint: await fingerprintWorkspace(mission.workspace.path) }
+      mission.fingerprint = mission.verification.fingerprint
+      delete mission.error
+      await missions.save(mission)
+      return mission
+    })
+    const resumed = await runOperation(
+      undefined,
+      { resume: paused.id, retry: true, note: "Switched Claude to an account with headroom." },
+      root,
+      { decide: decisions, runMission: child, retryMission },
+    )
+    expect(retryMission).toHaveBeenCalledWith(paused.currentMissionId, expect.anything())
+    expect(resumed.exhaustedProviders).toBeUndefined()
+    expect(notes).toEqual(["Switched Claude to an account with headroom."])
+  })
 })

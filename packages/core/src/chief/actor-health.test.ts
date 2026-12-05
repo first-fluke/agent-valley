@@ -107,6 +107,17 @@ describe("Actor route cooldown", () => {
     })
   })
 
+  it("does not cool a route for usage exhaustion, which the account-aware handoff entry tracks", () => {
+    // Regression (2026-12-05): two usage-limit failures on the operator's previous Claude account kept the
+    // route cooling after the switch to an account with headroom, so handoff skipped the preferred route.
+    const evidence = "Claude AI usage limit reached|1796443200"
+    const mission = setup([run("limit-a", 0, { evidence }), run("limit-b", 10, { evidence })])
+    expect(actorRouteHealth(mission, route, start + 2_000)).toMatchObject({
+      state: "ready",
+      consecutiveFailures: 0,
+    })
+  })
+
   it("still cools a route after a genuine provider transport failure", () => {
     const mission = setup([run("crash", 0, { evidence: "Agent exited with code 1: ECONNRESET" })])
     expect(actorRouteHealth(mission, route, start + 2_000)).toMatchObject({

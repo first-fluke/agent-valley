@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { classifyAgentExhaustion } from "../domain/agent-exhaustion"
+import { classifyAgentExhaustion, usageResetAt } from "../domain/agent-exhaustion"
 
 describe("classifyAgentExhaustion", () => {
   test.each([
@@ -50,4 +50,31 @@ describe("classifyAgentExhaustion", () => {
   ])("does not hand off unrelated failures: %s", (reason) => {
     expect(classifyAgentExhaustion(reason)).toBeUndefined()
   })
+})
+
+describe("usageResetAt", () => {
+  const now = Date.parse("2026-12-05T03:00:00.000Z")
+
+  test("reads an epoch suffix in seconds or milliseconds", () => {
+    expect(usageResetAt("Claude AI usage limit reached|1796443200", now)).toBe("2026-12-05T04:00:00.000Z")
+    expect(usageResetAt("Claude AI usage limit reached|1796443200000", now)).toBe("2026-12-05T04:00:00.000Z")
+  })
+
+  test("reads an ISO timestamp after reset or try again", () => {
+    expect(usageResetAt("Usage limit reached. Resets at 2026-12-05T08:00:00Z.", now)).toBe("2026-12-05T08:00:00.000Z")
+  })
+
+  test("reads a relative try-again duration", () => {
+    expect(
+      usageResetAt("You've hit your usage limit. Upgrade to Pro, or try again in 1 day 2 hours 30 minutes.", now),
+    ).toBe("2026-12-06T05:30:00.000Z")
+    expect(usageResetAt("usage limit reached; resets in 3h30m", now)).toBe("2026-12-05T06:30:00.000Z")
+  })
+
+  test.each(["usage_limit_reached", "You've hit your limit · resets 3am (Australia/Sydney)", "try again in a while"])(
+    "does not guess an unstated or ambiguous reset: %s",
+    (reason) => {
+      expect(usageResetAt(reason, now)).toBeUndefined()
+    },
+  )
 })

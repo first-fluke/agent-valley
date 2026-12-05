@@ -7,8 +7,19 @@ export const handoffRouteSchema = z.strictObject({
   model: z.string().min(1).max(2_000).optional(),
 })
 
+/** Facts behind one usage-exhaustion entry; entries saved before account tracking have none. */
+export const exhaustionMarkSchema = z.strictObject({
+  at: z.iso.datetime(),
+  /** Opaque account identity (see actor-account.ts) of the vendor login that ran out. */
+  account: z.string().min(1).max(128).optional(),
+  /** Reset time the native usage-limit message stated, when it stated one. */
+  resetAt: z.iso.datetime().optional(),
+})
+
 export const handoffStateSchema = z.strictObject({
   exhaustedAgents: z.array(handoffRouteSchema.shape.agentType).max(AGENT_IDS.length),
+  /** Per exhausted vendor: which account ran out and when it resets, so a switched account is tried again. */
+  exhaustion: z.record(z.string().min(1).max(64), exhaustionMarkSchema).optional(),
   unavailableAgents: z.array(handoffRouteSchema.shape.agentType).max(AGENT_IDS.length).optional(),
   unavailableModels: z.record(z.string().min(1).max(64), z.array(z.string().min(1).max(2_000)).max(128)).optional(),
   freeModels: z.record(z.string().min(1).max(64), z.array(z.string().min(1).max(2_000)).max(128)).optional(),

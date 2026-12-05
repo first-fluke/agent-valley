@@ -6,6 +6,7 @@ import { CheckpointError, createMissionRun, ReadOnlyViolation } from "./coordina
 import type { CoordinatorContext } from "./coordinator-stages"
 import { ContractViolation, createMissionContract, resetTaskApprovals, selectRepairTaskId } from "./coordinator-state"
 import { executionState, MissionPause, pauseForFailure, recordPause } from "./execution"
+import { releaseStaleExhaustion } from "./exhaustion-marks"
 import { fallbackReport } from "./reports"
 import { validateMission } from "./schemas"
 import type { ChiefPorts, Mission, Persona } from "./types"
@@ -16,6 +17,8 @@ const bounded = (value: string) => value.slice(-32_000)
 /** Coordinator owns state; all child runs are joined before review, recovery or return. */
 export async function coordinate(mission: Mission, ports: ChiefPorts): Promise<Mission> {
   Object.assign(mission, validateMission(mission))
+  // Release before Actor selection, so a vendor with headroom on the current account is selected again.
+  releaseStaleExhaustion(mission, ports)
   const operatorGoal = mission.goal
   const operatorVerify = mission.verifyCommand
   const contract = createMissionContract(mission)
