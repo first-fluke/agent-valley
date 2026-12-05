@@ -6,6 +6,14 @@ from [Conventional Commits](https://www.conventionalcommits.org/) on
 `main`. Hand-written release context for each tag lives under
 `docs/releases/`.
 
+## [4.22.8](https://github.com/first-fluke/agent-valley/compare/v4.22.7...v4.22.8) (2026-12-05)
+
+
+### Bug Fixes
+
+* **chief:** release build output of unapplied Actor repositories at completion ([#138](https://github.com/first-fluke/agent-valley/issues/138)) ([4f0e4b9](https://github.com/first-fluke/agent-valley/commit/4f0e4b9d2071bdc735de811ba0d145bf4383a2a2))
+* **chief:** release usage exhaustion after an account switch or explicit retry ([#136](https://github.com/first-fluke/agent-valley/issues/136)) ([41af728](https://github.com/first-fluke/agent-valley/commit/41af728b8f54f44fbd92f320645c1ac0b91c3018))
+
 ## [4.22.7](https://github.com/first-fluke/agent-valley/compare/v4.22.6...v4.22.7) (2026-12-05)
 
 
