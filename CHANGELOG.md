@@ -6,6 +6,13 @@ from [Conventional Commits](https://www.conventionalcommits.org/) on
 `main`. Hand-written release context for each tag lives under
 `docs/releases/`.
 
+## [4.22.11](https://github.com/first-fluke/agent-valley/compare/v4.22.10...v4.22.11) (2026-12-06)
+
+
+### Bug Fixes
+
+* **chief:** keep the true end of a failing integration check in the history ([#143](https://github.com/first-fluke/agent-valley/issues/143)) ([2e294f3](https://github.com/first-fluke/agent-valley/commit/2e294f38ed336cb18d94e22fcce44be068b0f747))
+
 ## [4.22.10](https://github.com/first-fluke/agent-valley/compare/v4.22.9...v4.22.10) (2026-12-05)
 
 
