@@ -1,7 +1,11 @@
 import { CODE_SKILL } from "./coordinator-state"
 import { MissionPause } from "./execution"
+import { excerptEnds } from "./output-excerpt"
 import type { ChiefPorts, ChiefTaskState, IntegrationCheckContext, Mission } from "./types"
 import { STORAGE_NOTE_PREFIX } from "./workspace-growth"
+
+/** Room for the command, its log path and verdict, and the failing tests and summary at the end of the output. */
+const HISTORY_FAILURE_CHARS = 3_000
 
 /** A passing check that left output behind still says so in the mission history. */
 const storageNote = (output: string) => {
@@ -83,7 +87,7 @@ export async function recordIntegrationCheck(
     return
   }
   if (!result) return
-  const observed = { at: new Date().toISOString(), ok: result.ok, output: result.output.slice(0, 8_000) }
+  const observed = { at: new Date().toISOString(), ok: result.ok, output: excerptEnds(result.output, 8_000) }
   if (result.ok) {
     const afterFingerprint = await ports.fingerprint(mission).catch(() => undefined)
     if (afterFingerprint) {
@@ -100,9 +104,10 @@ export async function recordIntegrationCheck(
     delete mission.lastPassingIntegrationCheck
   }
   for (const state of targets) state.integrationCheck = observed
+  // The history keeps what ran and the end of the output, where a failing command reports what failed.
   await save(
     "integration-check",
-    `${result.ok ? "Contract command checks pass" : "Contract command checks fail"} on the integrated tree before review of ${targets.map((state) => state.id).join(", ")}.${result.ok ? storageNote(result.output) : ` ${result.output.slice(0, 1_500)}`}`,
+    `${result.ok ? "Contract command checks pass" : "Contract command checks fail"} on the integrated tree before review of ${targets.map((state) => state.id).join(", ")}.${result.ok ? storageNote(result.output) : ` ${excerptEnds(result.output, HISTORY_FAILURE_CHARS, 600)}`}`,
     first.id,
   )
 }

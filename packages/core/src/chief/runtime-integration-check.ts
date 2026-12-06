@@ -6,6 +6,7 @@ import { fingerprintWorkspace } from "../workspace/fingerprint"
 import type { ActiveMissionProcess } from "./active-process"
 import { cargoCompilerCacheEnvironment } from "./cargo-toolchain"
 import { finishLocalProcess } from "./local-runner"
+import { excerptEnds } from "./output-excerpt"
 import type { IntegrationCheckContext, Mission } from "./types"
 import {
   type CheckEvidence,
@@ -80,7 +81,7 @@ export function operatorIntegrationResult(
   // The retained tail often ends in passing steps; the failing step of a chained gate is in the file.
   const complete = logPath ? `\nComplete output of this check: ${logPath}` : ""
   const tail = result.ok ? "" : `\n${(result.output ?? "").slice(-6_000)}`
-  return { ok: result.ok, output: `${command.slice(0, 600)}${complete}\n${verdict}${tail}`.slice(0, 8_000) }
+  return { ok: result.ok, output: excerptEnds(`${command.slice(0, 600)}${complete}\n${verdict}${tail}`, 8_000) }
 }
 
 const CHECK_LOGS_KEPT = 12
@@ -206,7 +207,7 @@ function formatLaneCheckResult(
       ? "FAIL: the command timed out."
       : "FAIL: the command exited nonzero. Output tail:"
   const tail = result.ok ? "" : `\n${(result.output ?? "").slice(-6_000)}`
-  return { ok: result.ok, output: `${command.slice(0, 600)}\n${verdict}${tail}`.slice(0, 8_000) }
+  return { ok: result.ok, output: excerptEnds(`${command.slice(0, 600)}\n${verdict}${tail}`, 8_000) }
 }
 
 /** Operator quick check for one Actor workspace; failures return straight to that Actor. */
@@ -386,7 +387,7 @@ export async function runIntegrationCheck(
     .filter((note): note is string => note !== undefined)
     .map((note, index) => (index ? note.slice(STORAGE_NOTE_PREFIX.length + 1) : note))
     .join(" ")
-  return storage ? { ok: result.ok, output: `${storage}\n${result.output}`.slice(0, 8_000) } : result
+  return storage ? { ok: result.ok, output: excerptEnds(`${storage}\n${result.output}`, 8_000) } : result
 }
 
 async function checkIntegratedTree(
