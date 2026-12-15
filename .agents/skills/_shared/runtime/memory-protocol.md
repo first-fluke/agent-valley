@@ -43,7 +43,7 @@ task and run identity to human-readable reports:
 `plan-{sessionId}.json` and `task-board-{sessionId}.md` stay consistent across
 workflows. `taskId` and `runId` are required for plan-based work. A manual run may use a
 generated local run ID. Never use workspace or agent ID alone as artifact
-identity. Receipts remain in `.agents/state/agent-runs/` and retain their
+identity. Receipts remain in the project's runtime state directory and retain their
 existing structured schema. Reports are independent of `memoryConfig.basePath`.
 
 Existing reports under `.agents/state/memories/`, the configured memory base, or `.serena/memories/` remain read fallback until migration. Write new reports only to `.agents/results/`, preserving task/run/session filenames. Do not move structured claims or manually rewrite verification receipts when relocating reports.
@@ -56,7 +56,7 @@ Existing reports under `.agents/state/memories/`, the configured memory base, or
 ## During Execution
 
 - At each meaningful checkpoint (a finished step, a blocker, a changed approach): `[EDIT]("progress-{agentId}-{taskId}-{runId}-{sessionId}.md")` to append a progress entry
-- Head each entry `## Turn N`, counting up from 1. The number is the entry's position in the file, which the dashboard shows as the agent's turn; it is not a budget or a quota
+- Head each entry `## Turn N`, counting up from 1. The number is the entry's position in the file; it is not a budget or a quota
 - Include: action taken, current status, files created/modified
 
 ## On Completion
