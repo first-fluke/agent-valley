@@ -23,7 +23,7 @@ export PATH="$HOME/.local/bin:$PATH"
 av order "Fix the login failure and add a regression test"
 ```
 
-The installer prepares Node.js 26.10.0 and Bun 1.4.2 when needed, installs locked dependencies, and creates a source launcher at `~/.local/bin/av`. Remote installations keep the checkout under `~/.local/share/agent-valley`; a local installation uses its existing checkout. There is no build step. In an interactive terminal, installation opens `av setup --mode order`, including when the script arrives through `curl | bash`.
+The installer prepares Node.js 26.15.1 and Bun 1.4.2 when needed, installs locked dependencies, and creates a source launcher at `~/.local/bin/av`. Remote installations keep the checkout under `~/.local/share/agent-valley`; a local installation uses its existing checkout. There is no build step. In an interactive terminal, installation opens `av setup --mode order`, including when the script arrives through `curl | bash`.
 
 Source installation defaults to `main`. Releases containing ref selection support `--ref vX.Y.Z` or `AGENT_VALLEY_INSTALL_REF`; the flag wins. Fetch the installer from the same published tag and retain that ref on updates. Tagged checkouts remain detached at the selected tag. Main updates require a clean checkout and a fast-forward; dirty, diverged, or retagged checkouts stop with recovery instructions.
 
