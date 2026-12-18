@@ -33,7 +33,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version-file: .node-version
+          node-version: "26.x"
+          check-latest: true
           package-manager-cache: false
           registry-url: https://registry.npmjs.org
       - uses: oven-sh/setup-bun@v2
