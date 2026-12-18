@@ -9,7 +9,7 @@
 
 | Role                | Choice             |
 | ------------------- | ------------------ |
-| Runtime             | Node.js 26.10.0    |
+| Runtime             | Node.js 26.15.1    |
 | Language            | TypeScript 7+      |
 | HTTP Server         | Express or Hono    |
 | ORM                 | Prisma             |

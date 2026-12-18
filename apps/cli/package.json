@@ -3,7 +3,7 @@
   "version": "4.22.11",
   "type": "module",
   "engines": {
-    "node": ">=26.10.0",
+    "node": ">=26.15.1",
     "bun": ">=1.4.2"
   },
   "description": "AI agent orchestrator — dispatch Linear or GitHub issues to Claude, Codex, Qwen, Antigravity, Cursor, Grok, Kimi, and OpenCode agents in isolated git worktrees",

@@ -51,7 +51,7 @@ https://raw.githubusercontent.com/first-fluke/agent-valley/main/AGENT_SETUP.md �
 AV 설치, OMA 준비, 프로젝트 MCP 설정을 승인한다. 확인용 미션은 실행하지 마.
 ```
 
-For interactive setup, run the installer from the Git repository you want actors to work on. It prepares Node.js 26.10.0 and Bun 1.4.2 when needed, installs `av`, and opens the setup wizard in an interactive terminal.
+For interactive setup, run the installer from the Git repository you want actors to work on. It prepares Node.js 26.15.1 and Bun 1.4.2 when needed, installs `av`, and opens the setup wizard in an interactive terminal.
 
 ```bash
 cd /absolute/path/to/repo
